@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' https://api.github.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Shelf</title>
+<meta name="description" content="Read the PDFs Claude Code sends from the computer.">
+<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151417" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Shelf">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+
+<!-- Library view -->
+<section id="library" class="view">
+  <header class="bar">
+    <h1>Shelf</h1>
+    <div class="bar-actions">
+      <button id="refresh" class="icon-btn" aria-label="Refresh">&#x21bb;</button>
+      <button id="open-settings" class="icon-btn" aria-label="Settings">&#9881;</button>
+    </div>
+  </header>
+  <div class="search-wrap">
+    <input id="q" type="search" placeholder="Search title, project, tag" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+  </div>
+  <nav id="chips" class="chips" aria-label="Filter"></nav>
+  <p id="status" class="status" hidden></p>
+  <ul id="list" class="list"></ul>
+  <div id="empty" class="empty" hidden></div>
+</section>
+
+<!-- Reader view -->
+<section id="reader" class="view" hidden>
+  <header class="bar reader-bar">
+    <button id="back" class="icon-btn" aria-label="Back to shelf">&#x2039;</button>
+    <div class="reader-title"><span id="r-title"></span></div>
+    <button id="r-page" class="page-pill" aria-label="Go to page">–</button>
+  </header>
+  <div id="pages" class="pages" tabindex="-1"></div>
+  <div id="r-msg" class="r-msg" hidden></div>
+  <footer class="reader-tools">
+    <button id="zoom-out" class="tool" aria-label="Zoom out">&minus;</button>
+    <button id="zoom-fit" class="tool" aria-label="Fit width">Fit</button>
+    <button id="zoom-in" class="tool" aria-label="Zoom in">+</button>
+    <button id="trim" class="tool" aria-label="Trim margins" aria-pressed="true">&#x2702;</button>
+    <button id="night" class="tool" aria-label="Night pages" aria-pressed="false">&#9790;</button>
+    <button id="share" class="tool" aria-label="Share or open in another app">&#x2197;</button>
+  </footer>
+</section>
+
+<!-- Settings sheet -->
+<dialog id="settings" class="sheet">
+  <form id="settings-form" method="dialog">
+    <h2>Connect your shelf</h2>
+    <p class="hint">The PDFs live in a <b>private</b> GitHub repository. This phone reads it with a fine-grained token that can only <b>read contents of that one repository</b>. The token stays on this device.</p>
+    <label>Source
+      <select id="s-kind">
+        <option value="github">Private GitHub repository</option>
+        <option value="url">Folder URL (local testing)</option>
+      </select>
+    </label>
+    <div data-kind="github">
+      <label>Owner <input id="s-owner" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="elanroth"></label>
+      <label>Repository <input id="s-repo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pdf-shelf-store"></label>
+      <label>Branch <input id="s-branch" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="main"></label>
+      <label>Read-only token <input id="s-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></label>
+    </div>
+    <div data-kind="url" hidden>
+      <label>Folder URL <input id="s-base" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/store/"></label>
+    </div>
+    <p id="s-msg" class="hint" role="status"></p>
+    <div class="sheet-actions">
+      <button type="button" id="s-forget" class="ghost danger">Forget this device</button>
+      <span class="spacer"></span>
+      <button type="button" id="s-cancel" class="ghost">Cancel</button>
+      <button type="submit" id="s-save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+</body>
+</html>
