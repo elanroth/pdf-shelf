@@ -2,7 +2,7 @@
  * Precaches the app shell so the installed app opens with no network. PDFs are cached by the page itself
  * (Cache "shelf-pdfs-v1"), and GitHub API calls are never touched here, so the token never enters this cache.
  * Bump VERSION on every deploy. */
-const VERSION = 'shelf-app-v1';
+const VERSION = 'shelf-app-v2';
 const PREFIX = 'shelf-app-';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',

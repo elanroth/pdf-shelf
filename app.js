@@ -128,7 +128,34 @@ async function refreshCachedSet() {
   } catch { /* private mode etc. */ }
 }
 
-async function getPdfBytes(doc) {
+// Read a response body, reporting progress; a connection dropped mid-body becomes a SourceError,
+// not a generic error that the reader would show as "could not be read as a PDF".
+async function readBody(res, expected, onProgress) {
+  const total = Number(res.headers.get('content-length')) || expected || 0;
+  try {
+    if (!res.body || !onProgress) return await res.arrayBuffer();
+    const reader = res.body.getReader();
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.byteLength;
+      onProgress(got, total);
+    }
+    const out = new Uint8Array(got);
+    let at = 0;
+    for (const ch of chunks) { out.set(ch, at); at += ch.byteLength; }
+    return out.buffer;
+  } catch (e) {
+    throw new SourceError(navigator.onLine
+      ? 'The download was interrupted. Try again, ideally on Wi-Fi.'
+      : 'You went offline during the download. Open it again once you are online.', 'network');
+  }
+}
+
+async function getPdfBytes(doc, onProgress) {
   let c = null;
   if ('caches' in window) {
     try {
@@ -138,7 +165,10 @@ async function getPdfBytes(doc) {
     } catch { c = null; }
   }
   const res = await fetchFromSource(doc.path);
-  const buf = await res.arrayBuffer();
+  const buf = await readBody(res, doc.size, onProgress);
+  if (doc.size && buf.byteLength !== doc.size) {
+    throw new SourceError('The download was incomplete. Try again, ideally on Wi-Fi.', 'network');
+  }
   if (c) {
     try {
       await c.put(cacheKey(doc), new Response(buf.slice(0), { headers: { 'Content-Type': 'application/pdf' } }));
@@ -287,7 +317,11 @@ async function openDoc(id, { push = true } = {}) {
   $('#trim').setAttribute('aria-pressed', String(reader.trim));
   msg('Opening…');
   try {
-    const data = await getPdfBytes(doc);
+    const mb = (n) => (n / 1048576).toFixed(1);
+    const data = await getPdfBytes(doc, (got, total) => {
+      if (token !== reader.loadToken || total < 1048576) return;
+      msg(`Downloading… ${mb(got)} of ${mb(total)} MB`);
+    });
     if (token !== reader.loadToken) return;
     const task = pdfjsLib.getDocument({
       data, isEvalSupported: false, enableXfa: false,
