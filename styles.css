@@ -83,6 +83,10 @@ button { font: inherit; color: inherit; }
 .item .tags span { font-size: 12px; color: var(--soft); background: var(--sunk); border-radius: 6px; padding: 1px 6px; }
 .item .tags span::before { content: "#"; opacity: .6; }
 .item .badge { font-size: 12px; color: var(--faint); }
+.item .kind {
+  font: 600 11px/16px var(--sans); letter-spacing: .03em; color: var(--accent); background: var(--accent-soft);
+  border-radius: 5px; padding: 0 5px; align-self: center;
+}
 .item .badge.new { color: var(--accent); font-weight: 600; }
 .item .progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); opacity: .7; }
 
@@ -92,8 +96,27 @@ button { font: inherit; color: inherit; }
 .empty code { font-size: 13px; background: var(--sunk); padding: 1px 5px; border-radius: 5px; }
 
 /* ---------- Reader ---------- */
-#reader { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--sunk); }
-.reader-bar { position: relative; padding-left: calc(var(--left) + 4px); }
+/* The bars overlay the scroller (they never take layout space), so hiding them ("chrome-hidden", toggled by
+   setChrome() in app.js) moves nothing. The scroller's padding reserves room for them in both states. */
+#reader {
+  position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--sunk);
+  --bar-h: calc(var(--top) + 64px); /* .bar padding 10+10 + 44px buttons */
+  --tools-h: calc(var(--bottom) + 72px); /* toolbar 52px + 12px gap + 8px air */
+  --chrome-t: .18s;
+}
+.reader-bar { position: absolute; top: 0; left: 0; right: 0; padding-left: calc(var(--left) + 4px); }
+.reader-bar, .reader-tools {
+  transition: transform var(--chrome-t) ease, opacity var(--chrome-t) ease, visibility 0s;
+}
+#reader.chrome-hidden .reader-bar, #reader.chrome-hidden .reader-tools {
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: transform var(--chrome-t) ease, opacity var(--chrome-t) ease, visibility 0s var(--chrome-t);
+}
+#reader.chrome-hidden .reader-bar { transform: translateY(-100%); }
+#reader.chrome-hidden .reader-tools { transform: translate(-50%, calc(100% + var(--bottom) + 12px)); }
+@media (prefers-reduced-motion: reduce) {
+  #reader { --chrome-t: 0s; }
+}
 .reader-bar .icon-btn { font-size: 34px; line-height: 40px; }
 .reader-title { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; }
 .reader-title span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -103,7 +126,7 @@ button { font: inherit; color: inherit; }
 }
 .pages {
   flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; outline: none; position: relative;
-  padding: 8px 0 calc(var(--bottom) + 72px);
+  padding: calc(var(--bar-h) + 8px) 0 var(--tools-h);
 }
 .page {
   position: relative; margin: 0 auto 8px; background: var(--page-bg);
@@ -119,7 +142,7 @@ button { font: inherit; color: inherit; }
 }
 .r-msg.error { color: var(--stop); }
 .reader-tools {
-  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 12px);
+  position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 12px);
   display: flex; gap: 2px; padding: 4px; border-radius: 999px;
   background: color-mix(in srgb, var(--panel) 92%, transparent);
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
@@ -131,6 +154,37 @@ button { font: inherit; color: inherit; }
 }
 .tool:active, .tool[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .tool#zoom-fit { font-size: 14px; font-weight: 600; }
+
+/* ---------- TeX documents (Shelf TeX, app/tex/) ---------- */
+/* The rendered <article class="stx"> sits in #pages like PDF pages do; the scroller takes the paper color so the
+   column has no edges. Colors match --stx-paper in tex/shelftex.css (light / night). */
+#reader.mode-tex .pages { background: #fffdf9; }
+#reader.mode-tex.night .pages { background: #151417; }
+#reader.mode-tex #trim { display: none; }
+#reader.mode-tex .page-pill { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* jump targets (refs, section list) land below the top bar */
+#reader.mode-tex .stx { --stx-scroll-margin: calc(var(--bar-h) + 8px); }
+/* the renderer's floating "Back" sits above the toolbar, and drops down when the bars are hidden */
+#reader.mode-tex .stx .stx-back { bottom: calc(var(--tools-h) + 4px); transition: bottom var(--chrome-t) ease; }
+#reader.mode-tex.chrome-hidden .stx .stx-back { bottom: calc(var(--bottom) + 18px); }
+
+.toc-sheet { display: flex; flex-direction: column; padding: 0; }
+.toc-sheet:not([open]) { display: none; }
+.toc-bar { display: flex; align-items: center; padding: 10px 8px 6px 20px; border-bottom: 1px solid var(--line); }
+.toc-sheet .toc-bar h2 { flex: 1; margin: 0; }
+.toc-list { list-style: none; margin: 0; padding: 6px 0 calc(var(--bottom) + 10px); overflow-y: auto; overscroll-behavior: contain; }
+.toc-item {
+  display: flex; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; cursor: pointer;
+  padding: 9px 20px; font-size: 15px; line-height: 1.3; color: var(--ink);
+}
+.toc-item:active { background: var(--sunk); }
+.toc-item[aria-current="true"] { background: var(--accent-soft); color: var(--accent); }
+.toc-item.lvl-0 { font-weight: 600; color: var(--soft); }
+.toc-item.lvl-1 { font-weight: 600; }
+.toc-item.lvl-2 { padding-left: 36px; }
+.toc-item.lvl-3 { padding-left: 52px; font-size: 14px; color: var(--soft); }
+.toc-num { flex: none; min-width: 1.9em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.toc-title { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- Settings sheet ---------- */
 .sheet {

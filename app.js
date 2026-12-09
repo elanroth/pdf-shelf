@@ -1,6 +1,7 @@
-// Shelf: a phone reader for PDFs sent from the computer.
-// Reads manifest.json + PDFs from a private GitHub repo (contents API, read-only token kept on the device),
-// or from a plain folder URL for local testing. No build step, no dependencies besides vendored pdf.js.
+// Shelf: a phone reader for PDFs (and LaTeX sent as Shelf TeX bundles) sent from the computer.
+// Reads manifest.json + documents from a private GitHub repo (contents API, read-only token kept on the device),
+// or from a plain folder URL for local testing. No build step, no dependencies besides vendored pdf.js and, loaded
+// only when a TeX document is first opened, the Shelf TeX renderer (tex/, vendored KaTeX).
 
 import * as pdfjsLib from './vendor/pdfjs/pdf.min.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
@@ -8,7 +9,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.
 const $ = (s) => document.querySelector(s);
 const LS = {
   source: 'shelf.source', manifest: 'shelf.manifest', pos: 'shelf.pos', seen: 'shelf.seen',
-  zoom: 'shelf.zoom', night: 'shelf.night', filter: 'shelf.filter', trim: 'shelf.trim',
+  zoom: 'shelf.zoom', night: 'shelf.night', filter: 'shelf.filter', trim: 'shelf.trim', texScale: 'shelf.texScale',
 };
 const PDF_CACHE = 'shelf-pdfs-v1';
 const load = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
@@ -71,7 +72,7 @@ function normalize(m) {
     date: String(d.date || d.added || ''), added: String(d.added || d.date || ''),
     project: String(d.project || ''), tags: Array.isArray(d.tags) ? d.tags.map(String) : [],
     pages: Number(d.pages) || null, size: Number(d.size) || null, sha256: String(d.sha256 || d.id),
-    note: d.note ? String(d.note) : '',
+    note: d.note ? String(d.note) : '', kind: d.kind === 'tex' ? 'tex' : 'pdf',
   })).sort((a, b) => (b.added || b.date).localeCompare(a.added || a.date));
 }
 
@@ -113,10 +114,10 @@ function setStatus(text, cls = '') {
   el.hidden = !text;
 }
 
-// ---------------------------------------------------------------- offline PDF cache
+// ---------------------------------------------------------------- offline document cache (PDFs and TeX bundles)
 
 let cachedIds = new Set();
-const cacheKey = (doc) => new URL(`./__pdf/${doc.sha256}.pdf`, location.href).href;
+const cacheKey = (doc) => new URL(doc.kind === 'tex' ? `./__tex/${doc.sha256}.shelf.json` : `./__pdf/${doc.sha256}.pdf`, location.href).href;
 
 async function refreshCachedSet() {
   cachedIds = new Set();
@@ -155,7 +156,7 @@ async function readBody(res, expected, onProgress) {
   }
 }
 
-async function getPdfBytes(doc, onProgress) {
+async function getDocBytes(doc, onProgress) {
   let c = null;
   if ('caches' in window) {
     try {
@@ -171,7 +172,8 @@ async function getPdfBytes(doc, onProgress) {
   }
   if (c) {
     try {
-      await c.put(cacheKey(doc), new Response(buf.slice(0), { headers: { 'Content-Type': 'application/pdf' } }));
+      const type = doc.kind === 'tex' ? 'application/json' : 'application/pdf';
+      await c.put(cacheKey(doc), new Response(buf.slice(0), { headers: { 'Content-Type': type } }));
       cachedIds.add(doc.id);
     } catch { /* quota */ }
   }
@@ -179,7 +181,7 @@ async function getPdfBytes(doc, onProgress) {
 }
 
 async function pruneCache() {
-  // Drop cached PDFs that are no longer in the manifest (only when we have a fresh manifest).
+  // Drop cached documents that are no longer in the manifest (only when we have a fresh manifest).
   if (manifestFrom !== 'network' || !('caches' in window)) return;
   try {
     const c = await caches.open(PDF_CACHE);
@@ -250,22 +252,27 @@ function renderLibrary() {
   const shown = docs.filter((d) => matches(d, q));
   list.replaceChildren(...shown.map((d) => {
     const p = pos[d.id];
-    const total = p?.pages || d.pages;
+    const tex = d.kind === 'tex';
+    const total = tex ? null : p?.pages || d.pages;
+    const pct = tex && p && typeof p.pct === 'number' ? p.pct : null;
     const meta = [
       d.project && el('span', { class: 'proj' }, d.project),
       el('span', {}, fmtDate(d.date || d.added)),
-      total && el('span', {}, p ? `p. ${p.page} of ${total}` : `${total} pp.`),
+      tex && el('span', { class: 'kind', title: 'LaTeX, reflowed for the phone' }, 'TeX'),
+      pct != null && el('span', {}, `${pct}% read`),
+      total && el('span', {}, p?.page ? `p. ${p.page} of ${total}` : `${total} pp.`),
       !seen.has(d.id) && el('span', { class: 'badge new' }, 'New'),
       cachedIds.has(d.id) && el('span', { class: 'badge', title: 'Saved for offline reading' }, '● saved'),
     ];
-    const item = el('button', { class: 'item', type: 'button', onclick: () => openDoc(d.id) },
+    const item = el('button', { class: 'item', type: 'button', 'data-id': d.id, onclick: () => openDoc(d.id) },
       el('p', { class: 't' }, d.title),
       el('div', { class: 'm' }, meta),
       d.tags.length ? el('div', { class: 'tags' }, d.tags.map((t) => el('span', {}, t))) : null,
     );
-    if (p && total) {
+    const done = pct != null ? pct : p?.page && total ? Math.round((p.page / total) * 100) : null;
+    if (done != null) {
       const bar = el('div', { class: 'progress' });
-      bar.style.width = `${Math.min(100, Math.round((p.page / total) * 100))}%`;
+      bar.style.width = `${Math.min(100, done)}%`;
       item.append(bar);
     }
     return el('li', {}, item);
@@ -294,7 +301,12 @@ function renderLibrary() {
 // ---------------------------------------------------------------- reader
 
 const ZOOMS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3];
-const reader = { doc: null, pdf: null, task: null, crop: null, trim: true, pages: [], zoom: 1, page: 1, loadToken: 0, observer: null, sizes: [] };
+// TeX documents: text size steps (one setting per device, separate from the PDF zoom, which is per document)
+const TEX_SCALES = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
+const reader = {
+  doc: null, pdf: null, task: null, crop: null, trim: true, pages: [], zoom: 1, page: 1, loadToken: 0, observer: null, sizes: [],
+  tex: null, texBundle: null, texScale: 1, texSection: null, // the Shelf TeX view while a TeX document is open
+};
 
 async function openDoc(id, { push = true } = {}) {
   const doc = docs.find((d) => d.id === id);
@@ -303,14 +315,20 @@ async function openDoc(id, { push = true } = {}) {
   const seen = new Set(load(LS.seen, [])); seen.add(id); save(LS.seen, [...seen]);
   $('#library').hidden = true;
   $('#reader').hidden = false;
+  setChrome(true);
   $('#r-title').textContent = doc.title;
   document.title = doc.title + ' · Shelf';
   $('#r-page').textContent = '…';
+  flushPosSave();
+  closePdf();
+  closeTex();
   const pagesEl = $('#pages');
   pagesEl.replaceChildren();
-  closePdf();
+  pagesEl.scrollTop = 0;
   const token = ++reader.loadToken;
   reader.doc = doc;
+  setReaderMode(doc.kind);
+  if (doc.kind === 'tex') { await openTex(doc, token); return; }
   reader.zoom = load(LS.zoom, {})[id] || 1;
   reader.trim = load(LS.trim, {})[id] !== false;
   reader.crop = null;
@@ -318,7 +336,7 @@ async function openDoc(id, { push = true } = {}) {
   msg('Opening…');
   try {
     const mb = (n) => (n / 1048576).toFixed(1);
-    const data = await getPdfBytes(doc, (got, total) => {
+    const data = await getDocBytes(doc, (got, total) => {
       if (token !== reader.loadToken || total < 1048576) return;
       msg(`Downloading… ${mb(got)} of ${mb(total)} MB`);
     });
@@ -354,11 +372,201 @@ async function openDoc(id, { push = true } = {}) {
   }
 }
 
+// ---- TeX documents (Shelf TeX bundles). The renderer and its stylesheet load on first use, so a PDF-only session
+// never downloads them. The document goes into the same #pages scroller as PDF pages (same bars, same tap toggle).
+let texModule = null;
+function loadTex() {
+  if (!texModule) {
+    const css = new Promise((res, rej) => {
+      const link = el('link', { rel: 'stylesheet', href: 'tex/shelftex.css' });
+      link.addEventListener('load', res);
+      link.addEventListener('error', () => { link.remove(); rej(new Error('stylesheet')); });
+      document.head.append(link);
+    });
+    texModule = Promise.all([import('./tex/shelftex.js'), css]).then(([m]) => m);
+    texModule.catch(() => { texModule = null; }); // try again next time (e.g. back online)
+  }
+  return texModule;
+}
+
+function setReaderMode(kind) {
+  const tex = kind === 'tex';
+  $('#reader').classList.toggle('mode-tex', tex);
+  $('#r-page').setAttribute('aria-label', tex ? 'Sections' : 'Go to page');
+  $('#share').setAttribute('aria-label', tex ? 'Share the LaTeX source' : 'Share or open in another app');
+  $('#trim').disabled = tex; // hidden in TeX mode by CSS
+}
+
+async function openTex(doc, token) {
+  reader.texScale = TEX_SCALES.includes(load(LS.texScale, 1)) ? load(LS.texScale, 1) : 1;
+  msg('Opening…');
+  let mod = null;
+  try {
+    let bytes;
+    [bytes, mod] = await Promise.all([getDocBytes(doc), loadTex()]);
+    if (token !== reader.loadToken) return;
+    let bundle = null;
+    try { bundle = JSON.parse(new TextDecoder().decode(bytes)); } catch { /* below */ }
+    if (!bundle || bundle.format !== 'shelf-tex' || typeof bundle.main !== 'string') throw new Error('not a Shelf TeX bundle');
+    const pagesEl = $('#pages');
+    pagesEl.style.overflowX = 'hidden';
+    const saved = load(LS.pos, {})[doc.id];
+    const view = mod.renderShelfTex(bundle, pagesEl, {
+      scale: reader.texScale, night: $('#reader').classList.contains('night'),
+      position: saved?.tex || null, scroller: pagesEl,
+      // the top bar overlays the scroller: measure the reading position from where the text starts below it
+      topInset: () => parseFloat(getComputedStyle(pagesEl).paddingTop) || 0,
+    });
+    reader.tex = view;
+    reader.texBundle = bundle;
+    msg('');
+    updateTexPos();
+    view.ready.then(() => { if (reader.tex === view) updateTexPos(); });
+  } catch (e) {
+    if (token !== reader.loadToken) return;
+    console.error(e);
+    msg(e instanceof SourceError
+      ? (e.kind === 'offline' ? 'This document was not saved on the phone yet, and you are offline. Open it once while online to keep it.' : e.message)
+      : e?.message === 'not a Shelf TeX bundle' || mod ? 'This file could not be read as a TeX document.'
+        : navigator.onLine ? 'The TeX reader could not be loaded.' : 'The TeX reader is not saved on the phone yet, and you are offline.', true);
+  }
+}
+
+function closeTex() {
+  if (reader.tex) { reader.tex.destroy(); reader.tex = null; }
+  reader.texBundle = null;
+  reader.texSection = null;
+  if ($('#toc').open) $('#toc').close();
+}
+
+// The section that holds the reading position: the last heading of level <= 3 at or above it.
+function texSection(view, headingId) {
+  const hs = view.headings;
+  let i = headingId ? hs.findIndex((h) => h.id === headingId) : -1;
+  while (i >= 0 && hs[i].level > 3) i--;
+  return i >= 0 ? hs[i] : null;
+}
+
+function updateTexPos() {
+  const view = reader.tex, doc = reader.doc;
+  if (!view || !doc) return;
+  const p = view.getPosition();
+  const pct = Math.round(Math.min(1, Math.max(0, p.fraction || 0)) * 100);
+  const sec = texSection(view, p.heading);
+  reader.texSection = sec?.id || null;
+  $('#r-page').textContent = sec?.number ? `§${sec.number} · ${pct}%` : `${pct}%`;
+  const rec = { tex: { block: p.block, offset: p.offset, heading: p.heading, fraction: Math.round((p.fraction || 0) * 1e4) / 1e4 }, pct };
+  schedulePosSave(doc.id, rec);
+}
+
+function stepTexScale(dir) {
+  const i = TEX_SCALES.indexOf(reader.texScale);
+  const next = TEX_SCALES[Math.max(0, Math.min(TEX_SCALES.length - 1, (i < 0 ? 1 : i) + dir))];
+  setTexScale(next);
+}
+
+function setTexScale(s) {
+  if (!reader.tex) return;
+  reader.texScale = s;
+  if (s === 1) localStorage.removeItem(LS.texScale); else save(LS.texScale, s);
+  reader.tex.setScale(s);
+  updateTexPos();
+}
+
+// A heading's title for the section list: a copy of the rendered heading (so math in it is typeset), without its
+// number, links or footnote marks; the plain text while its math is still waiting to be typeset.
+function tocTitle(h) {
+  const span = el('span', { class: 'toc-title' });
+  const he = document.getElementById(h.id);
+  if (!he || he.querySelector('.stx-pending')) { span.textContent = h.title || '(untitled)'; return span; }
+  for (const n of he.childNodes) if (!(n.nodeType === 1 && n.classList.contains('stx-secnum'))) span.append(n.cloneNode(true));
+  for (const e of span.querySelectorAll('.stx-fnref')) e.remove();
+  for (const a of span.querySelectorAll('a')) a.replaceWith(...a.childNodes);
+  for (const e of span.querySelectorAll('[id]')) e.removeAttribute('id');
+  if (!span.textContent.trim()) span.textContent = h.title || '(untitled)';
+  return span;
+}
+
+// Section list (tap on the pill): headings of level <= 3; choosing one jumps there.
+function openToc() {
+  const view = reader.tex;
+  if (!view) return;
+  const list = $('#toc-list');
+  const go = (fn) => () => { $('#toc').close(); fn(); updateTexPos(); };
+  const items = [el('li', {}, el('button', { type: 'button', class: 'toc-item lvl-0', onclick: go(() => { $('#pages').scrollTop = 0; }) },
+    el('span', { class: 'toc-title' }, view.title || reader.doc.title)))];
+  for (const h of view.headings) {
+    if (h.level > 3) continue;
+    items.push(el('li', {}, el('button', {
+      type: 'button', class: `toc-item lvl-${Math.max(1, h.level)}`, 'aria-current': h.id === reader.texSection ? 'true' : null,
+      onclick: go(() => view.scrollToId(h.id)),
+    }, h.number && el('span', { class: 'toc-num' }, h.number), tocTitle(h))));
+  }
+  list.replaceChildren(...items);
+  $('#toc').showModal();
+  list.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'center' });
+}
+
 function msg(text, error = false) {
   const m = $('#r-msg');
   m.textContent = text;
   m.className = 'r-msg' + (error ? ' error' : '');
   m.hidden = !text;
+  if (error) setChrome(true);
+}
+
+// ---- reader chrome (top bar + toolbar). A tap on the document hides both ("focus mode"); another tap brings
+// them back. The bars overlay the scroller, so toggling never moves the document. Reuse for any document type:
+// setChrome(visible) / toggleChrome(), class "chrome-hidden" on #reader, attachTapToggle(scrollerEl).
+const CHROME = ['.reader-bar', '.reader-tools'];
+
+function setChrome(visible) {
+  const r = $('#reader');
+  if (!visible && r.contains(document.activeElement) && document.activeElement.closest(CHROME.join(','))) $('#pages').focus({ preventScroll: true });
+  r.classList.toggle('chrome-hidden', !visible);
+  for (const s of CHROME) r.querySelector(s).inert = !visible;
+}
+
+function toggleChrome() { setChrome($('#reader').classList.contains('chrome-hidden')); }
+
+// Calls onTap for a real tap on el: one finger/pointer, moved < 10px, released within 500ms, not on a link or
+// control, not ending a text selection, and not the tap that stops a fling. A second tap within 350ms of a
+// toggle is ignored, so a double tap does not flicker.
+const INTERACTIVE = 'a[href], button, input, select, textarea, label, summary, [contenteditable], [role="button"], [role="link"], [tabindex]:not([tabindex="-1"]), ' +
+  // TeX documents: refs/citations/footnote marks are a[href]; the reference preview sheet and the picture viewer are dialogs
+  '[data-stx-ref], [data-stx-pop], [role="dialog"], .stx-sheet, .stx-viewer, .stx-back';
+
+function attachTapToggle(el, onTap = toggleChrome) {
+  const down = new Map(); // pointerId -> start
+  let spoiled = false, lastScroll = 0, lastTap = 0;
+  el.addEventListener('scroll', () => { lastScroll = performance.now(); spoiled = spoiled || down.size > 0; }, { passive: true });
+  el.addEventListener('pointerdown', (e) => {
+    if (e.isPrimary) down.clear(); // a new primary pointer means no others are down (drops a lost pointerup)
+    spoiled = down.size > 0 || !e.isPrimary || e.button > 0 || performance.now() - lastScroll < 120;
+    down.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), top: el.scrollTop, left: el.scrollLeft });
+  });
+  el.addEventListener('pointermove', (e) => {
+    const s = down.get(e.pointerId);
+    if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) spoiled = true;
+  }, { passive: true });
+  const end = (e, cancelled) => {
+    const s = down.get(e.pointerId);
+    if (!s) return;
+    down.delete(e.pointerId);
+    if (cancelled) spoiled = true;
+    if (down.size || spoiled) return;
+    const now = performance.now();
+    if (now - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) return;
+    if (el.scrollTop !== s.top || el.scrollLeft !== s.left) return;
+    const t = e.target instanceof Element ? e.target.closest(INTERACTIVE) : null;
+    if (t && t !== el && el.contains(t)) return;
+    if (String(getSelection?.() || '')) return;
+    if (now - lastTap < 350) return;
+    lastTap = now;
+    onTap();
+  };
+  el.addEventListener('pointerup', (e) => end(e, false));
+  el.addEventListener('pointercancel', (e) => end(e, true));
 }
 
 function closePdf() {
@@ -533,22 +741,35 @@ function scrollToPage(n, frac = 0) {
   const rec = reader.pages[Math.max(1, Math.min(n, reader.pages.length)) - 1];
   if (!rec) return;
   const pagesEl = $('#pages');
-  pagesEl.scrollTop = rec.div.offsetTop + frac * rec.div.offsetHeight - (frac ? 0 : 8);
+  // At a page's top, leave the scroller's top padding (room for the top bar) above it.
+  const pad = parseFloat(getComputedStyle(pagesEl).paddingTop) || 8;
+  pagesEl.scrollTop = rec.div.offsetTop + frac * rec.div.offsetHeight - (frac ? 0 : pad);
 }
 
-let saveTimer = 0;
+// Reading positions are saved 250 ms after scrolling stops, and at once when the document closes or the app hides.
+let saveTimer = 0, pendingSave = null;
+function schedulePosSave(id, rec) {
+  clearTimeout(saveTimer);
+  pendingSave = { id, rec };
+  saveTimer = setTimeout(flushPosSave, 250);
+}
+function flushPosSave() {
+  clearTimeout(saveTimer);
+  const p = pendingSave;
+  pendingSave = null;
+  if (!p) return;
+  const pos = load(LS.pos, {});
+  pos[p.id] = { ...p.rec, at: new Date().toISOString() };
+  save(LS.pos, pos);
+}
+
 function updatePage() {
+  if (reader.tex) { updateTexPos(); return; }
   if (!reader.doc || !reader.pages.length) return;
   const { page, frac } = currentPosition();
   reader.page = page;
   $('#r-page').textContent = `${page} / ${reader.pages.length}`;
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    if (!reader.doc) return;
-    const pos = load(LS.pos, {});
-    pos[reader.doc.id] = { page, frac: Math.round(frac * 1000) / 1000, pages: reader.pages.length, at: new Date().toISOString() };
-    save(LS.pos, pos);
-  }, 250);
+  schedulePosSave(reader.doc.id, { page, frac: Math.round(frac * 1000) / 1000, pages: reader.pages.length });
 }
 
 function setZoom(z) {
@@ -566,11 +787,23 @@ async function shareDoc() {
   const doc = reader.doc;
   if (!doc) return;
   try {
-    const bytes = await getPdfBytes(doc);
-    const name = (doc.title.replace(/[^\w.\- ]+/g, '').trim() || 'document').slice(0, 80) + '.pdf';
-    const file = new File([bytes], name, { type: 'application/pdf' });
+    const base = (doc.title.replace(/[^\w.\- ]+/g, '').trim() || 'document').slice(0, 80);
+    let file;
+    if (doc.kind === 'tex') {
+      // the LaTeX source as sent (inputs inlined; pictures the sender drew appear as \shelfasset{...})
+      if (!reader.texBundle) return;
+      file = new File([reader.texBundle.main], base + '.tex', { type: 'text/x-tex' });
+      if (!navigator.canShare?.({ files: [file] })) file = new File([reader.texBundle.main], base + '.tex', { type: 'text/plain' });
+    } else {
+      file = new File([await getDocBytes(doc)], base + '.pdf', { type: 'application/pdf' });
+    }
     if (navigator.canShare?.({ files: [file] })) {
       await navigator.share({ files: [file], title: doc.title });
+    } else if (doc.kind === 'tex') {
+      const url = URL.createObjectURL(file);
+      const a = el('a', { href: url, download: file.name });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } else {
       const url = URL.createObjectURL(file);
       window.open(url, '_blank');
@@ -585,8 +818,14 @@ function msgFlash(text) { msg(text, true); setTimeout(() => msg(''), 2500); }
 
 function showLibrary(push = true) {
   if (push && location.hash) history.pushState({}, '', location.pathname + location.search);
+  flushPosSave();
   closePdf();
+  closeTex();
+  reader.loadToken++; // a document still loading must not appear later
   reader.doc = null;
+  $('#pages').replaceChildren();
+  setReaderMode('pdf');
+  setChrome(true);
   $('#reader').hidden = true;
   $('#library').hidden = false;
   document.title = 'Shelf';
@@ -664,12 +903,13 @@ function init() {
   $('#s-cancel').addEventListener('click', () => $('#settings').close());
   $('#s-forget').addEventListener('click', forgetDevice);
   $('#back').addEventListener('click', () => (history.state?.doc ? history.back() : showLibrary()));
-  $('#zoom-in').addEventListener('click', () => setZoom(ZOOMS.find((z) => z > reader.zoom) ?? reader.zoom));
-  $('#zoom-out').addEventListener('click', () => setZoom([...ZOOMS].reverse().find((z) => z < reader.zoom) ?? reader.zoom));
-  $('#zoom-fit').addEventListener('click', () => setZoom(1));
+  $('#zoom-in').addEventListener('click', () => (reader.tex ? stepTexScale(1) : setZoom(ZOOMS.find((z) => z > reader.zoom) ?? reader.zoom)));
+  $('#zoom-out').addEventListener('click', () => (reader.tex ? stepTexScale(-1) : setZoom([...ZOOMS].reverse().find((z) => z < reader.zoom) ?? reader.zoom)));
+  $('#zoom-fit').addEventListener('click', () => (reader.tex ? setTexScale(1) : setZoom(1)));
   $('#share').addEventListener('click', shareDoc);
   $('#trim').addEventListener('click', toggleTrim);
   $('#r-page').addEventListener('click', () => {
+    if (reader.tex) { openToc(); return; }
     if (!reader.pages.length) return;
     const v = prompt(`Go to page (1–${reader.pages.length})`, String(reader.page));
     const n = parseInt(v, 10);
@@ -683,6 +923,15 @@ function init() {
     $('#reader').classList.toggle('night', on);
     $('#night').setAttribute('aria-pressed', String(on));
     save(LS.night, on);
+    reader.tex?.setNight(on);
+  });
+  // In a TeX document, the tap that dismisses a reference preview sheet only dismisses it.
+  attachTapToggle($('#pages'), () => { if (!$('#pages .stx-sheet')) toggleChrome(); });
+  $('#toc-close').addEventListener('click', () => $('#toc').close());
+  $('#toc').addEventListener('click', (e) => { if (e.target === $('#toc')) $('#toc').close(); }); // backdrop
+  document.addEventListener('keydown', (e) => {
+    // Keyboard way back from focus mode (Tab then lands in the bars, which are no longer inert).
+    if ((e.key === 'Escape' || e.key === 'Tab') && !$('#reader').hidden && $('#reader').classList.contains('chrome-hidden')) setChrome(true);
   });
   let raf = 0;
   $('#pages').addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(updatePage); }, { passive: true });
@@ -694,7 +943,7 @@ function init() {
   window.addEventListener('popstate', route);
   window.addEventListener('online', () => refreshManifest());
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') updatePage();
+    if (document.visibilityState === 'hidden') { updatePage(); flushPosSave(); }
     else if (!reader.doc) refreshManifest({ quiet: true });
   });
 
