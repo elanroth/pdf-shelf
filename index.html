@@ -6,9 +6,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' https://api.github.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Shelf</title>
-<meta name="description" content="Read the PDFs Claude Code sends from the computer.">
-<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#151417" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Read the documents Claude Code sends from the computer.">
+<meta name="theme-color" content="#fbfaf6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131217" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Shelf">
@@ -21,48 +21,104 @@
 </head>
 <body>
 
-<!-- Library view -->
-<section id="library" class="view">
-  <header class="bar">
-    <h1>Shelf</h1>
-    <div class="bar-actions">
-      <button id="refresh" class="icon-btn" aria-label="Refresh">&#x21bb;</button>
-      <button id="open-settings" class="icon-btn" aria-label="Settings">&#9881;</button>
-    </div>
+<!-- Icons (used with <svg><use href="#i-…"/></svg>) -->
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18.5 3v4.5H14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4.5 7.5 12l7.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 7h3.5c4 0 6 10 10 10H21M3 17h3.5c1.6 0 2.8-1.6 3.9-3.6M13.6 9.6C14.7 8 15.6 7 17 7h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<!-- Home: the four bubbles -->
+<main id="home" class="view home">
+  <header class="home-row">
+    <p class="wordmark">Shelf</p>
+    <label class="search" for="q">
+      <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="q" type="search" placeholder="Search" aria-label="Search all documents" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    </label>
+    <button id="refresh" class="icon-btn" type="button" aria-label="Refresh"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+    <button id="open-settings" class="icon-btn" type="button" aria-label="Settings"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></button>
   </header>
-  <div class="search-wrap">
-    <input id="q" type="search" placeholder="Search title, project, tag" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-  </div>
-  <nav id="chips" class="chips" aria-label="Filter"></nav>
-  <p id="status" class="status" hidden></p>
-  <ul id="list" class="list"></ul>
+  <div class="status-slot"></div>
+  <nav id="bubbles" class="bubbles" aria-label="Sections"></nav>
+  <div id="continue-slot" class="continue-slot"></div>
+  <section id="results" class="results" aria-label="Search results" hidden>
+    <p id="results-count" class="kicker" role="status"></p>
+    <ul id="results-grid" class="grid"></ul>
+  </section>
   <div id="empty" class="empty" hidden></div>
+</main>
+
+<!-- Section: a grid of cards -->
+<section id="section" class="view section" hidden>
+  <header class="bar section-bar">
+    <button id="s-back" class="icon-btn" type="button" aria-label="Back to home"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button>
+    <h1 id="s-title"></h1>
+    <span id="s-count" class="bar-count"></span>
+  </header>
+  <div class="status-slot"></div>
+  <nav id="chips" class="chips" aria-label="Projects" hidden></nav>
+  <ul id="grid" class="grid"></ul>
 </section>
 
-<!-- Reader view -->
+<!-- Reader -->
 <section id="reader" class="view" hidden>
   <header class="bar reader-bar">
-    <button id="back" class="icon-btn" aria-label="Back to shelf">&#x2039;</button>
+    <button id="back" class="icon-btn" type="button" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button>
     <div class="reader-title"><span id="r-title"></span></div>
-    <button id="r-page" class="page-pill" aria-label="Go to page">–</button>
+    <button id="another" class="another" type="button" aria-label="Another random document" hidden><svg class="ic" aria-hidden="true"><use href="#i-shuffle"/></svg><span>Another</span></button>
+    <button id="r-page" class="page-pill" type="button" aria-label="Go to page">–</button>
   </header>
-  <div id="pages" class="pages" tabindex="-1"></div>
-  <div id="r-msg" class="r-msg" hidden></div>
+  <div id="pages" class="pages" tabindex="-1">
+    <article id="titlepage" class="titlepage" aria-label="Title page">
+      <p id="tp-kicker" class="tp-kicker"></p>
+      <h1 id="tp-title" class="tp-title"></h1>
+      <p id="tp-part" class="tp-part" hidden></p>
+      <div id="tp-art" class="tp-art" aria-hidden="true"></div>
+      <p id="tp-meta" class="tp-meta"></p>
+      <div class="tp-load">
+        <div id="r-msg" class="r-msg" role="status" hidden></div>
+        <div id="r-bar" class="r-bar" hidden><i></i></div>
+        <button id="r-retry" class="btn solid" type="button" hidden>Try again</button>
+      </div>
+      <p id="tp-summary" class="tp-summary" hidden></p>
+      <p id="tp-note" class="tp-note" hidden></p>
+    </article>
+    <div id="doc-body" class="doc-body"></div>
+  </div>
+  <div id="toast" class="toast" role="alert" hidden></div>
   <footer class="reader-tools">
-    <button id="zoom-out" class="tool" aria-label="Zoom out">&minus;</button>
-    <button id="zoom-fit" class="tool" aria-label="Fit width">Fit</button>
-    <button id="zoom-in" class="tool" aria-label="Zoom in">+</button>
-    <button id="trim" class="tool" aria-label="Trim margins" aria-pressed="true">&#x2702;</button>
-    <button id="night" class="tool" aria-label="Night pages" aria-pressed="false">&#9790;</button>
-    <button id="share" class="tool" aria-label="Share or open in another app">&#x2197;</button>
+    <button id="zoom-out" class="tool" type="button" aria-label="Zoom out">&minus;</button>
+    <button id="zoom-fit" class="tool" type="button" aria-label="Fit width">Fit</button>
+    <button id="zoom-in" class="tool" type="button" aria-label="Zoom in">+</button>
+    <button id="trim" class="tool" type="button" aria-label="Trim margins" aria-pressed="true">&#x2702;&#xFE0E;</button>
+    <button id="night" class="tool" type="button" aria-label="Night pages" aria-pressed="false">&#9790;&#xFE0E;</button>
+    <button id="share" class="tool" type="button" aria-label="Share or open in another app">&#x2197;&#xFE0E;</button>
   </footer>
 </section>
+
+<!-- A group's parts -->
+<dialog id="group" class="sheet group-sheet" aria-labelledby="g-title">
+  <div class="sheet-bar">
+    <div class="sheet-head">
+      <p id="g-kicker" class="kicker"></p>
+      <h2 id="g-title"></h2>
+    </div>
+    <button type="button" id="g-close" class="icon-btn" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <p id="g-summary" class="g-summary" hidden></p>
+  <ol id="g-parts" class="g-parts"></ol>
+</dialog>
 
 <!-- Section list (TeX documents): tap the pill in the reader bar -->
 <dialog id="toc" class="sheet toc-sheet" aria-labelledby="toc-head">
   <div class="toc-bar">
     <h2 id="toc-head">Sections</h2>
-    <button type="button" id="toc-close" class="icon-btn" aria-label="Close">&times;</button>
+    <button type="button" id="toc-close" class="icon-btn" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <ol id="toc-list" class="toc-list"></ol>
 </dialog>
@@ -71,7 +127,8 @@
 <dialog id="settings" class="sheet">
   <form id="settings-form" method="dialog">
     <h2>Connect your shelf</h2>
-    <p class="hint">The PDFs live in a <b>private</b> GitHub repository. This phone reads it with a fine-grained token that can only <b>read contents of that one repository</b>. The token stays on this device.</p>
+    <p class="hint">The documents live in a <b>private</b> GitHub repository. This phone reads it with a fine-grained token that can only <b>read contents of that one repository</b>. The token stays on this device.</p>
+    <p id="s-saved" class="saved-line" hidden></p>
     <label>Source
       <select id="s-kind">
         <option value="github">Private GitHub repository</option>
@@ -89,10 +146,10 @@
     </div>
     <p id="s-msg" class="hint" role="status"></p>
     <div class="sheet-actions">
-      <button type="button" id="s-forget" class="ghost danger">Forget this device</button>
+      <button type="button" id="s-forget" class="btn ghost danger">Forget this device</button>
       <span class="spacer"></span>
-      <button type="button" id="s-cancel" class="ghost">Cancel</button>
-      <button type="submit" id="s-save" class="primary">Save</button>
+      <button type="button" id="s-cancel" class="btn ghost">Cancel</button>
+      <button type="submit" id="s-save" class="btn solid">Save</button>
     </div>
   </form>
 </dialog>
