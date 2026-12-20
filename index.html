@@ -32,7 +32,7 @@
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
-<!-- Home: the four bubbles -->
+<!-- Home: the four bubbles, and the three most recently sent documents below them -->
 <main id="home" class="view home">
   <header class="home-row">
     <p class="wordmark">Shelf</p>
@@ -46,6 +46,10 @@
   <div class="status-slot"></div>
   <nav id="bubbles" class="bubbles" aria-label="Sections"></nav>
   <div id="continue-slot" class="continue-slot"></div>
+  <section id="recent" class="recent" aria-labelledby="recent-head" hidden>
+    <h2 id="recent-head" class="kicker">Recently sent</h2>
+    <ul id="recent-list" class="recent-list"></ul>
+  </section>
   <section id="results" class="results" aria-label="Search results" hidden>
     <p id="results-count" class="kicker" role="status"></p>
     <ul id="results-grid" class="grid"></ul>

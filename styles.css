@@ -82,7 +82,12 @@ button { font: inherit; color: inherit; }
 .home {
   min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column;
   padding-bottom: calc(var(--bottom) + 12px);
+  /* the recent rows below the bubbles: three rows of --row plus the label and spacing; the bubbles take what is left */
+  --row: 60px; --recent-h: calc(3 * var(--row) + 48px); --cont-h: 0px;
 }
+.home:has(.continue) { --cont-h: 52px; }
+@media (max-height: 700px) { .home { --row: 52px; } }
+@media (min-height: 800px) { .home { --row: 64px; } }
 .home-row {
   display: flex; align-items: center; gap: 2px;
   padding: calc(var(--top) + 8px) calc(var(--right) + 8px) 8px calc(var(--left) + var(--padx));
@@ -103,11 +108,18 @@ button { font: inherit; color: inherit; }
 #q::placeholder { color: var(--muted); }
 .search:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--card); }
 
+/* The bubbles sit in the upper part of the screen, the recent rows are anchored to the bottom (.recent); the room
+   left over is split between above the bubbles and between them and the rows. */
 .bubbles {
-  --b: min(41vw, calc((100svh - 230px) / 2), 172px);
-  margin: auto; display: grid; grid-template-columns: repeat(2, var(--b)); gap: clamp(14px, 4.5vw, 24px);
-  justify-content: center; padding: 12px 0;
+  --b: min(41vw, calc((100svh - var(--top) - var(--bottom) - var(--recent-h) - var(--cont-h) - 150px) / 2), 172px);
+  margin: auto auto 0; display: grid; grid-template-columns: repeat(2, var(--b)); gap: clamp(14px, 4.5vw, 24px);
+  justify-content: center; padding: clamp(4px, 2svh, 18px) 0 12px;
 }
+.bubble .sec-glyph { width: calc(var(--b) * .085); height: calc(var(--b) * .085); margin-bottom: -1px; }
+.sec-glyph { display: block; flex: none; }
+[data-sec="acm"] > .sec-glyph { color: var(--accent); }
+[data-sec="lean"] > .sec-glyph { color: var(--ink-soft); }
+[data-sec="others"] > .sec-glyph, [data-sec="other"] > .sec-glyph { color: var(--muted); }
 .bubble {
   width: var(--b); height: var(--b); border-radius: 50%; border: 2px solid var(--edge); background: var(--card);
   box-shadow: 4px 4px 0 var(--shadow), 8px 10px 22px -10px var(--shadow-amb);
@@ -150,6 +162,47 @@ button { font: inherit; color: inherit; }
 .c-title { font-family: var(--serif); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .c-pct { font: 12px var(--mono); color: var(--muted); flex: none; }
 .continue .ic { width: 16px; height: 16px; color: var(--muted); }
+
+/* Recently sent: three rows anchored to the bottom of home, across all sections. A quieter card than the bubbles
+   (smaller shadow, no pop), so the bubbles stay the first thing the eye lands on. */
+.recent { margin-top: auto; padding: 10px calc(var(--right) + var(--padx)) 0 calc(var(--left) + var(--padx)); }
+.recent .kicker { padding: 0 2px 8px; }
+.recent-list {
+  list-style: none; margin: 0 3px 3px 0; padding: 0; overflow: hidden;
+  background: var(--card); border: 2px solid var(--edge); border-radius: 12px;
+  box-shadow: 3px 3px 0 var(--shadow), 6px 8px 18px -10px var(--shadow-amb);
+}
+.recent-list li + li { border-top: 1px solid var(--rule); }
+.rs-row {
+  position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: var(--row); margin: 0;
+  padding: 0 12px 0 9px; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer;
+}
+.rs-row:active { background: var(--accent-soft); }
+.rs-art {
+  flex: none; position: relative; height: calc(var(--row) - 18px); aspect-ratio: 300 / 250; overflow: hidden;
+  border: 1.5px solid var(--edge); border-radius: 6px; background: var(--card);
+}
+.rs-art > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rs-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rs-title { font: 600 15px/1.2 var(--serif); letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-meta { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; font: 11px/1.2 var(--mono); color: var(--muted); }
+.rs-sec {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 5px; border-radius: 999px;
+  font: 800 9.5px/1.2 var(--sans); letter-spacing: .12em; text-transform: uppercase;
+  border: 1.5px solid var(--rule); background: var(--paper-2); color: var(--muted);
+}
+.rs-sec .sec-glyph { width: 9px; height: 9px; }
+.rs-sec[data-sec="acm"] { background: var(--accent-soft); border-color: var(--accent-hi); color: var(--accent-dark); }
+.rs-sec[data-sec="lean"] { background: var(--card); border-color: var(--ink-soft); color: var(--ink); }
+.rs-ago { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rs-read { flex: none; margin-left: auto; color: var(--accent); font-weight: 600; }
+.rs-new { flex: none; margin-left: auto; font: 800 9.5px/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--warm); }
+.rs-bar {
+  position: absolute; left: calc(9px + (var(--row) - 18px) * 1.2 + 12px); right: 12px; bottom: 5px; height: 2px;
+  border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); overflow: hidden;
+}
+.rs-bar i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+@media (max-height: 700px) { .rs-title { font-size: 14.5px; } .rs-text { gap: 3px; } .rs-bar { bottom: 3px; } }
 
 .results { padding-top: 6px; }
 .results .kicker { padding: 4px calc(var(--right) + var(--padx)) 10px calc(var(--left) + var(--padx)); }

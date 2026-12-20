@@ -122,14 +122,14 @@ function setStatus(text, cls = '') {
 
 // Cover art keeps to y = 20..250 of its 300 x 400 box (DESIGN.md / covers.js): a card sets the title over the free
 // lower part; the title page and the group list show only the art band (crop).
-function coverFor(cover, seedDoc, { crop = false } = {}) {
+function coverFor(cover, seedDoc, { crop = false } = {}) { // crop: false | true (the art band) | 'tight'
   let node;
   try { node = coverNode(cover || defaultCover(seedDoc)); } catch (e) { console.warn('cover', e); node = null; }
   if (!node) return el('span');
   node.setAttribute('aria-hidden', 'true');
   node.setAttribute('focusable', 'false');
   node.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-  if (crop) node.setAttribute('viewBox', '0 12 300 250');
+  if (crop) node.setAttribute('viewBox', crop === 'tight' ? '20 20 260 217' : '0 12 300 250'); // tight: the art only, for thumbnails
   return node;
 }
 
@@ -243,6 +243,7 @@ function renderHome() {
   else if (!M.docs.length) emptyState = 'loading';
   bubbles.hidden = searching || !!emptyState || !M.docs.length;
   $('#continue-slot').hidden = searching || !!emptyState;
+  $('#recent').hidden = bubbles.hidden;
   empty.hidden = !emptyState || searching;
   if (emptyState) renderEmpty(emptyState);
 
@@ -257,8 +258,8 @@ function renderHome() {
     const nodes = items.map((it, i) => {
       let b = existing.get(it.key);
       if (!b) {
-        b = el('button', { class: 'bubble' + (it.random ? ' random' : ''), type: 'button', 'data-key': it.key, onclick: () => it.go() },
-          it.random ? icon('shuffle') : null,
+        b = el('button', { class: 'bubble' + (it.random ? ' random' : ''), type: 'button', 'data-key': it.key, 'data-sec': it.random ? null : secKind(it.key), onclick: () => it.go() },
+          it.random ? icon('shuffle') : secGlyph(it.key),
           el('span', { class: 'b-name' }, ''), el('span', { class: 'b-count' }, ''));
       }
       b.setAttribute('aria-label', it.label);
@@ -277,8 +278,86 @@ function renderHome() {
       popNext = false;
     }
   }
-  renderContinue();
+  const recent = $('#recent').hidden ? [] : renderRecent();
+  renderContinue(recent);
   if (searching) renderResults(q);
+}
+
+// ---- home: the three most recently sent documents, across all sections (Elan opens the app to find what was just
+// sent, without knowing which section it went to). Each row: cover thumbnail, title, section chip, how long ago, and
+// how far he has read it ("New" if never opened).
+
+// Each section has a small mark, shared by its bubble and its chip in the recent rows, so the eye links the two.
+const SEC_KINDS = new Set(['acm', 'lean', 'others']);
+const secKind = (sid) => (SEC_KINDS.has(sid) ? sid : 'other');
+function secGlyph(sid) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('class', 'sec-glyph'); s.setAttribute('viewBox', '0 0 12 12');
+  s.setAttribute('aria-hidden', 'true'); s.setAttribute('focusable', 'false');
+  const add = (tag, a) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) n.setAttribute(k, v); s.append(n); };
+  const k = secKind(sid);
+  if (k === 'acm') { for (const y of [2, 6, 10]) add('circle', { cx: 6, cy: y, r: 1.6, fill: 'currentColor' }); } // a tower of dots
+  else if (k === 'lean') { add('path', { d: 'M3 1.5v9M3 6h7', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round' }); } // ⊢
+  else if (k === 'others') { add('path', { d: 'M6 1.5 10.5 6 6 10.5 1.5 6Z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }); }
+  else add('circle', { cx: 6, cy: 6, r: 3.2, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6 });
+  return s;
+}
+
+const addedAt = (d) => { const t = Date.parse(d.added || d.date || ''); return isNaN(t) ? 0 : t; };
+function recentDocs(n = 3) {
+  return live().map((d, i) => ({ d, t: addedAt(d), i })).sort((a, b) => b.t - a.t || a.i - b.i).slice(0, n).map((x) => x.d);
+}
+
+function fmtAgo(t, now = Date.now()) {
+  if (!t) return '';
+  const min = Math.max(0, Math.round((now - t) / 6e4));
+  if (min < 2) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return h === 1 ? 'an hour ago' : `${h} hours ago`;
+  const days = Math.floor((now - t) / 864e5);
+  if (days < 2) return 'yesterday';
+  if (days < 14) return `${days} days ago`;
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
+  const d = new Date(t);
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric' });
+}
+
+// How far into a document: "p. 4 of 12" for PDFs, "40%" for TeX / Lean; null if never read past the title page.
+function readingOf(d, pos) {
+  const pct = progressOf(d, pos);
+  if (pct == null) return null;
+  const p = pos[d.id];
+  if (d.kind === 'pdf') { const n = p.pages || d.pages; return { pct, text: n ? `p. ${p.page} of ${n}` : `p. ${p.page}` }; }
+  return { pct, text: `${pct}%` };
+}
+
+function renderRecent() {
+  const list = $('#recent-list');
+  const docs = recentDocs(3);
+  $('#recent').hidden = !docs.length;
+  const pos = load(LS.pos, {}), seen = new Set(load(LS.seen, []));
+  const now = Date.now();
+  list.replaceChildren(...docs.map((d) => {
+    const r = readingOf(d, pos);
+    const fresh = !r && !seen.has(d.id);
+    const sec = sectionTitle(d.section);
+    const ago = fmtAgo(addedAt(d), now);
+    const btn = el('button', { class: 'rs-row', type: 'button', 'data-id': d.id, onclick: () => navDoc(d.id),
+      'aria-label': [d.title, `in ${sec}`, ago && `sent ${ago}`, r ? `read to ${r.text}` : fresh ? 'new' : null].filter(Boolean).join(', ') },
+      el('span', { class: 'rs-art' }, coverFor(d.cover, d, { crop: 'tight' })),
+      el('span', { class: 'rs-text' },
+        el('span', { class: 'rs-title' }, d.title),
+        el('span', { class: 'rs-meta' },
+          el('span', { class: 'rs-sec', 'data-sec': secKind(d.section) }, secGlyph(d.section), el('span', {}, sec)),
+          ago ? el('span', { class: 'rs-ago' }, ago) : null,
+          r ? el('span', { class: 'rs-read' }, r.text) : fresh ? el('span', { class: 'rs-new' }, 'New') : null)),
+    );
+    if (r) { const bar = el('span', { class: 'rs-bar', 'aria-hidden': 'true' }, el('i')); bar.firstChild.style.width = `${Math.max(4, r.pct)}%`; btn.append(bar); }
+    return el('li', {}, btn);
+  }));
+  return docs;
 }
 
 function renderEmpty(kind) {
@@ -308,10 +387,11 @@ function inMiddle(d) {
   return !!p.tex && typeof p.pct === 'number' && p.pct < 98;
 }
 
-function renderContinue() {
+// The document he was last reading, when it is not already one of the recent rows (which show its progress).
+function renderContinue(recent = []) {
   const slot = $('#continue-slot');
   const d = byId.get(load(UI.last, ''));
-  if (!d || !inMiddle(d)) { slot.replaceChildren(); return; }
+  if (!d || !inMiddle(d) || recent.includes(d)) { slot.replaceChildren(); return; }
   const pct = progressOf(d);
   slot.replaceChildren(el('button', { class: 'continue', type: 'button', onclick: () => navDoc(d.id) },
     el('span', { class: 'c-label' }, 'Continue'),
