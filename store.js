@@ -222,7 +222,7 @@ export function normalizeManifest(m) {
     pages: Number(d.pages) || null, size: Number(d.size) || null, sha256: String(d.sha256 || d.id),
     note: d.note ? String(d.note) : '', kind: d.kind === 'tex' || d.kind === 'lean' ? d.kind : 'pdf',
     section: sectionOf(d), summary: d.summary ? String(d.summary) : '', group: d.group ? String(d.group) : '',
-    part: d.part ? String(d.part) : '', archived: d.archived === true, random: d.random !== false,
+    part: d.part ? String(d.part) : '', archived: d.archived === true, random: d.random !== false, listed: d.listed !== false,
     cover: d.cover && typeof d.cover === 'object' ? d.cover : null,
   })).sort(byRecency);
   const groups = (Array.isArray(m?.groups) ? m.groups : []).filter((g) => g && g.id).map((g) => ({

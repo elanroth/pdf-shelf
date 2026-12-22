@@ -13,7 +13,7 @@
  * all arrive (else this version does not install and the previous one keeps working); OPTIONAL ones may be missing
  * and are then fetched on first use. Every file the app imports or links must be listed: test/load-sw.test.mjs
  * checks. Bump VERSION on every deploy. */
-const VERSION = 'shelf-app-v5';
+const VERSION = 'shelf-app-v6';
 const PREFIX = 'shelf-app-';
 const PINS = 'shelf-sw-pins'; // { clientId: cacheName } for pages that started under an older version
 const REQUIRED = [
