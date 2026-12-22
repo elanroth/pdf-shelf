@@ -57,8 +57,9 @@ function setManifest(raw, from) {
   return changed;
 }
 
-const live = () => M.docs.filter((d) => !d.archived);
-const sectionDocs = (id) => M.docs.filter((d) => d.section === id && !d.archived);
+// A doc with `listed: false` in the manifest appears in no list (section, recent, search): only its section's Random opens it.
+const live = () => M.docs.filter((d) => !d.archived && d.listed);
+const sectionDocs = (id) => M.docs.filter((d) => d.section === id && !d.archived && d.listed);
 
 // Cards in recency order: the docs of a group collapse into one card at the position of its newest part.
 function entries(docs) {
@@ -408,7 +409,7 @@ function matches(d, words) {
 
 function renderResults(q) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = M.docs.filter((d) => matches(d, words));
+  const hits = M.docs.filter((d) => d.listed && matches(d, words));
   hits.sort((a, b) => Number(a.archived) - Number(b.archived)); // stable: recency kept within each half
   $('#results-count').textContent = hits.length ? plural(hits.length, 'match', 'matches') : 'No matches';
   const grid = $('#results-grid');
@@ -444,6 +445,8 @@ function renderSection(sid) {
     chips.replaceChildren(chip('All', ''), ...projects.map((p) => chip(p, p)));
   }
   const shown = entries(pf ? docs.filter((d) => d.project === pf) : docs);
+  $('#s-random').hidden = !hasUnlisted(sid);
+  $('#s-random').onclick = () => openRandom(sid);
   $('#s-count').textContent = String(shown.length);
   $('#s-count').setAttribute('aria-label', plural(shown.length, 'card'));
   const grid = $('#grid');
@@ -553,14 +556,20 @@ function goBack() {
 
 // ---------------------------------------------------------------- random
 
-function randomPool() { return M.docs.filter((d) => !d.archived && d.random); }
+// Home's Random draws from every listed document. A section's own Random (shown when the section has unlisted
+// documents) draws from that section, listed or not.
+function randomPool(sid) {
+  return M.docs.filter((d) => !d.archived && d.random && (sid ? d.section === sid : d.listed));
+}
+const hasUnlisted = (sid) => M.docs.some((d) => d.section === sid && !d.archived && d.random && !d.listed);
 
 // A shuffle bag: nothing repeats until every candidate has been seen. Offline, prefer documents saved on the phone.
-function pickRandom() {
-  const pool = randomPool();
+function pickRandom(sid) {
+  const pool = randomPool(sid);
+  const bag = sid ? `${UI.bag}.${sid}` : UI.bag;
   if (!pool.length) return null;
   const current = reader.doc?.id;
-  let seen = new Set(load(UI.bag, []));
+  let seen = new Set(load(bag, []));
   let fresh = pool.filter((d) => !seen.has(d.id) && d.id !== current);
   if (!fresh.length) { seen = new Set(current ? [current] : []); fresh = pool.filter((d) => d.id !== current); }
   if (!fresh.length) fresh = pool;
@@ -571,17 +580,17 @@ function pickRandom() {
   }
   const d = fresh[Math.floor(Math.random() * fresh.length)];
   seen.add(d.id);
-  save(UI.bag, [...seen].filter((id) => byId.has(id)));
+  save(bag, [...seen].filter((id) => byId.has(id)));
   return d;
 }
 
-function openRandom() {
-  const d = pickRandom();
-  if (d) nav(`#doc/${encodeURIComponent(d.id)}`, { random: true });
+function openRandom(sid) {
+  const d = pickRandom(sid);
+  if (d) nav(`#doc/${encodeURIComponent(d.id)}`, sid ? { random: true, sec: sid } : { random: true });
 }
 
 function anotherRandom() {
-  const d = pickRandom();
+  const d = pickRandom(history.state?.sec);
   if (d) nav(`#doc/${encodeURIComponent(d.id)}`, { ...(history.state || {}), random: true }, { replace: true });
 }
 
